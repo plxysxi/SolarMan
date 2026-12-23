@@ -173,7 +173,8 @@
             <button onclick="pickGenMonth('2026/08')" id="gm-2026/08" class="gm-tab py-2 px-2 rounded-xl text-xs font-bold border transition text-center bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 shadow-sm">ส.ค. 69</button>
             <button onclick="pickGenMonth('2026/09')" id="gm-2026/09" class="gm-tab py-2 px-2 rounded-xl text-xs font-bold border transition text-center bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 shadow-sm">ก.ย. 69</button>
             <button onclick="pickGenMonth('2026/10')" id="gm-2026/10" class="gm-tab py-2 px-2 rounded-xl text-xs font-bold border transition text-center bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 shadow-sm">ต.ค. 69</button>
-            <button onclick="pickGenMonth('2026/11')" id="gm-2026/11" class="gm-tab py-2 px-2 rounded-xl text-xs font-bold border transition text-center bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 shadow-sm">พ.ย. 69*</button>
+            <button onclick="pickGenMonth('2026/11')" id="gm-2026/11" class="gm-tab py-2 px-2 rounded-xl text-xs font-bold border transition text-center bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 shadow-sm">พ.ย. 69</button>
+            <button onclick="pickGenMonth('2026/12')" id="gm-2026/12" class="gm-tab py-2 px-2 rounded-xl text-xs font-bold border transition text-center bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500 shadow-sm">ธ.ค. 69*</button>
           </div>
         </div>
       </div>
@@ -623,7 +624,8 @@
               <select id="audit-month-select" onchange="changeAuditMonth(this.value)" class="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="2026/09">กันยายน 2569 (Sep 2026)</option>
                 <option value="2026/10" selected>ตุลาคม 2569 (Oct 2026)</option>
-                <option value="2026/11">พฤศจิกายน 2569 (1-11 พ.ย.)</option>
+                <option value="2026/11">พฤศจิกายน 2569 (Nov 2026)</option>
+                <option value="2026/12">ธันวาคม 2569 (Dec 2026)</option>
               </select>
             </div>
 
@@ -766,7 +768,8 @@
       { key: '2026/08', label: 'ส.ค. 69', fullLabel: 'สิงหาคม 2569', b1: 538.2, b1_c: 873.8, b2: 212.6, b2_c: 323.8, b3: 395.5, b3_c: 867.3, b4: 52.9, b4_c: 157.3, b5: 58.3, b5_c: 158.4, off: 405.2, off_c: 405.2, total: 1662.7, total_c: 2785.8, days: 31 },
       { key: '2026/09', label: 'ก.ย. 69', fullLabel: 'กันยายน 2569 (30 วัน)', b1: 546.8, b1_c: 1264.1, b2: 113.8, b2_c: 223.2, b3: 315.0, b3_c: 857.0, b4: 329.1, b4_c: 819.9, b5: 360.8, b5_c: 824.9, off: 0.0, off_c: 0.0, total: 1665.5, total_c: 3989.1, days: 30 },
       { key: '2026/10', label: 'ต.ค. 69', fullLabel: 'ตุลาคม 2569 (31 วัน)', b1: 695.8, b1_c: 2106.8, b2: 266.3, b2_c: 999.9, b3: 457.0, b3_c: 1549.3, b4: 486.5, b4_c: 1397.2, b5: 485.5, b5_c: 1193.0, off: 424.8, off_c: 846.2, total: 2815.9, total_c: 8092.4, days: 31 },
-      { key: '2026/11', label: 'พ.ย. 69*', fullLabel: 'พฤศจิกายน 2569 (1–11 พ.ย.)', b1: 212.3, b1_c: 396.8, b2: 85.3, b2_c: 330.2, b3: 146.7, b3_c: 429.2, b4: 106.4, b4_c: 208.4, b5: 114.8, b5_c: 208.7, off: 161.5, off_c: 431.4, total: 827.0, total_c: 2004.7, days: 11 },
+      { key: '2026/11', label: 'พ.ย. 69', fullLabel: 'พฤศจิกายน 2569 (30 วัน)', b1: 572.9, b1_c: 1256.9, b2: 255.2, b2_c: 729.8, b3: 424.9, b3_c: 1422.5, b4: 419.3, b4_c: 899.9, b5: 494.4, b5_c: 938.6, off: 458.5, off_c: 1314.5, total: 2625.2, total_c: 6562.2, days: 30 },
+      { key: '2026/12', label: 'ธ.ค. 69*', fullLabel: 'ธันวาคม 2569 (1–23 ธ.ค.)', b1: 439.3, b1_c: 1358.3, b2: 195.7, b2_c: 559.6, b3: 325.8, b3_c: 1090.6, b4: 321.5, b4_c: 689.9, b5: 379.0, b5_c: 719.6, off: 351.5, off_c: 1109.5, total: 2012.8, total_c: 5527.5, days: 23 },
     ];
 
     const houseConfig = [
@@ -787,8 +790,8 @@
       { key: '2026/08', month: 'ส.ค. 69', off: 4478.53, b1: 3016.88, b23: 4084.64, b45: 4540.07, paid: 16120.12, units: 4011, solUnits: 1662.70, solSavings: 6682.35, withoutSol: 22802.47, pct: 29.31 },
       { key: '2026/09', month: 'ก.ย. 69', off: 3489.98, b1: 2488.70, b23: 2555.50, b45: 4929.53, paid: 13463.71, units: 3633, solUnits: 1665.50, solSavings: 7261.58, withoutSol: 20725.29, pct: 35.04 },
       { key: '2026/10', month: 'ต.ค. 69', off: 2730.54, b1: 6145.50, b23: 5156.76, b45: 5965.70, paid: 19998.50, units: 4851, solUnits: 2815.90, solSavings: 12277.32, withoutSol: 32275.82, pct: 38.04 },
-      { key: '2026/11', month: 'พ.ย. 69', off: 3833.39, b1: 3001.42, b23: 7752.97, b45: 4815.89, paid: 19403.67, units: 4546, solUnits: 827.00, solSavings: 3605.72, withoutSol: 23009.39, pct: 15.67 },
-      { key: '2026/12', month: 'ธ.ค. 69', off: 3359.36, b1: 4138.13, b23: 7265.73, b45: 7262.30, paid: 22025.52, units: 5502, solUnits: 0.00, solSavings: 0.00, withoutSol: 22025.52, pct: 0.00 },
+      { key: '2026/11', month: 'พ.ย. 69', off: 3833.39, b1: 3001.42, b23: 7752.97, b45: 4815.89, paid: 19403.67, units: 4546, solUnits: 2625.20, solSavings: 11445.87, withoutSol: 30849.54, pct: 37.10 },
+      { key: '2026/12', month: 'ธ.ค. 69*', off: 3359.36, b1: 4138.13, b23: 7265.73, b45: 7262.30, paid: 22025.52, units: 5502, solUnits: 2012.80, solSavings: 8775.81, withoutSol: 30801.33, pct: 28.49 },
     ];
 
     let currentPage = 'page-gen';
