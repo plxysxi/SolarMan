@@ -3895,7 +3895,7 @@
         '2026/07': 'July 2026 (กรกฎาคม 2569)',
         '2026/08': 'August 2026 (สิงหาคม 2569)',
         '2026/09': 'September 2026 (กันยายน 2569)',
-        '2026/10': 'December 2026 (ธันวาคม 2569)',
+        '2026/10': 'October 2026 (ตุลาคม 2569)',
         '2026/11': 'November 2026 (พฤศจิกายน 2569)',
         '2026/12': 'December 2026 (ธันวาคม 2569)'
       };
@@ -3914,6 +3914,7 @@
       if (!grid) return;
       grid.innerHTML = '';
 
+      const TODAY_STR = '2026-12-23';
       const [yearStr, monthStr] = currentBookingMonth.split('/');
       const year = parseInt(yearStr);
       const month = parseInt(monthStr);
@@ -3921,7 +3922,7 @@
       const daysCount = new Date(year, month, 0).getDate();
       const bookings = bookingSchedule[currentBookingMonth] || [];
       const selectedVilla = document.getElementById('book-villa-select').value;
-      const hasReal = (currentBookingMonth === '2026/09' || currentBookingMonth === '2026/10' || currentBookingMonth === '2026/11');
+      const hasRealMonth = (currentBookingMonth === '2026/09' || currentBookingMonth === '2026/10' || currentBookingMonth === '2026/11');
 
       // Calculate calendar start day of week (0 = Sunday, 1 = Monday, ... 6 = Saturday)
       const firstDayOfWeek = new Date(year, month - 1, 1).getDay();
@@ -3930,6 +3931,75 @@
       const alertsContainer = document.getElementById('alert-items-container');
       if (alertsContainer) alertsContainer.innerHTML = '';
       const alerts = [];
+
+      // --- MATHEMATICAL PRE-PASS: Exact Scope Totals & Occupancy-Weighted Normalization ---
+      // Ensures: (1) Future dates (> TODAY_STR) get ZERO fake power/cost/alerts
+      //          (2) Per-villa selection uses THAT villa's exact monthly total (not resort total)
+      //          (3) Sum of elapsed estimated days === Remaining monthly total exactly
+      let scopeMonthlyCons = 0;
+      let scopeMonthlyGen = 0;
+      if (selectedVilla === 'all') {
+        scopeMonthlyCons = (mInfo.b1_c || 0) + (mInfo.b2_c || 0) + (mInfo.b3_c || 0) + (mInfo.b4_c || 0) + (mInfo.b5_c || 0);
+        scopeMonthlyGen  = (mInfo.b1 || 0) + (mInfo.b2 || 0) + (mInfo.b3 || 0) + (mInfo.b4 || 0) + (mInfo.b5 || 0);
+      } else {
+        scopeMonthlyCons = mInfo['b' + selectedVilla + '_c'] || 0;
+        scopeMonthlyGen  = mInfo['b' + selectedVilla] || 0;
+      }
+
+      let realConsSum = 0;
+      let realGenSum = 0;
+      let totalEstWeight = 0;
+      let estDayCount = 0;
+      let realDayCount = 0;
+      const dayWeights = {};
+
+      for (let d = 1; d <= daysCount; d++) {
+        const dStr = String(d).padStart(2, '0');
+        const dateStr = `${currentBookingMonth.replace('/', '-')}-${dStr}`;
+        const slashDate = `${currentBookingMonth}/${dStr}`;
+        if (dateStr > TODAY_STR) continue; // Skip future dates completely
+
+        const r = (hasRealMonth && realDailySolarMan[slashDate]) ? realDailySolarMan[slashDate] : null;
+        let hasRealForScope = false;
+
+        if (r) {
+          if (selectedVilla === 'all') {
+            hasRealForScope = true;
+            ['b1', 'b2', 'b3', 'b4', 'b5'].forEach(hk => {
+              if (r[hk]) {
+                realGenSum += r[hk][0];
+                realConsSum += r[hk][1];
+              }
+            });
+          } else if (selectedVilla !== '9' && r['b' + selectedVilla]) {
+            hasRealForScope = true;
+            realGenSum += r['b' + selectedVilla][0];
+            realConsSum += r['b' + selectedVilla][1];
+          }
+        }
+
+        if (hasRealForScope) {
+          realDayCount++;
+        } else {
+          estDayCount++;
+          let dBookings = bookings.filter(b => b.date === dateStr && b.stayed !== false);
+          if (selectedVilla === 'all') {
+            const occVillas = new Set(dBookings.filter(b => b.b >= 1 && b.b <= 5).map(b => b.b)).size;
+            // Realistic weight: 1.0 per vacant villa (standby) + 3.5 per occupied villa
+            const w = (5 - occVillas) * 1.0 + occVillas * 3.5;
+            dayWeights[d] = w;
+            totalEstWeight += w;
+          } else {
+            const isOcc = dBookings.some(b => b.b === parseInt(selectedVilla));
+            const w = isOcc ? 4.0 : 1.0;
+            dayWeights[d] = w;
+            totalEstWeight += w;
+          }
+        }
+      }
+
+      const remMonthlyCons = Math.max(0, scopeMonthlyCons - realConsSum);
+      const remMonthlyGen  = Math.max(0, scopeMonthlyGen - realGenSum);
 
       let occKwhList = [];
       let occCostList = [];
@@ -3957,8 +4027,9 @@
         const dStr = String(day).padStart(2, '0');
         const dateStr = `${currentBookingMonth.replace('/', '-')}-${dStr}`;
         const slashDate = `${currentBookingMonth}/${dStr}`;
-        const isToday = (currentBookingMonth === '2026/12' && day === 23);
-        
+        const isToday = (dateStr === TODAY_STR);
+        const isFuture = (dateStr > TODAY_STR);
+
         // Find matching bookings for this day
         let dayBookings = bookings.filter(b => b.date === dateStr);
         if (selectedVilla !== 'all') {
@@ -3972,21 +4043,22 @@
 
         const guestNames = isOccupied
           ? occupiedBookings.map(b => `${b.guest} (${selectedVilla === 'all' ? 'หลัง ' + b.b + ' • ' : ''}${b.pax} คน)`).join(', ')
-          : (isNoShow 
+          : (isNoShow
               ? noShowBookings.map(b => `${b.guest} (${selectedVilla === 'all' ? 'หลัง ' + b.b + ' • ' : ''}${b.pax} คน [No-Show])`).join(', ')
               : '');
 
-        // Pull REAL consumption, solar generation, and cost from inverters
+        // Pull REAL consumption, solar generation, and cost from inverters (ONLY for elapsed days <= TODAY_STR)
         let dayCons = 0;
         let dayGen = 0;
         let dayBuy = 0;
         let dayCost = 0;
+        let isRealDay = false;
 
-        if (hasReal && realDailySolarMan[slashDate]) {
-          const r = realDailySolarMan[slashDate];
-          if (selectedVilla === 'all') {
-            const houses = ['b1', 'b2', 'b3', 'b4', 'b5'];
-            houses.forEach(hk => {
+        if (!isFuture) {
+          const r = (hasRealMonth && realDailySolarMan[slashDate]) ? realDailySolarMan[slashDate] : null;
+          if (r && selectedVilla === 'all') {
+            isRealDay = true;
+            ['b1', 'b2', 'b3', 'b4', 'b5'].forEach(hk => {
               if (r[hk]) {
                 dayGen += r[hk][0];
                 dayCons += r[hk][1];
@@ -3994,54 +4066,51 @@
               }
             });
             dayCost = Math.round(dayBuy * 4.36);
+          } else if (r && selectedVilla !== '9' && r['b' + selectedVilla]) {
+            isRealDay = true;
+            const hk = 'b' + selectedVilla;
+            dayGen = r[hk][0];
+            dayCons = r[hk][1];
+            dayBuy = r[hk][2];
+            dayCost = Math.round(dayBuy * 4.36);
           } else {
-            const hk = `b${selectedVilla}`;
-            if (r[hk]) {
-              dayGen = r[hk][0];
-              dayCons = r[hk][1];
-              dayBuy = r[hk][2];
-              dayCost = Math.round(dayBuy * 4.36);
-            } else if (selectedVilla === '9') {
-              dayCons = currentBookingMonth === '2026/09' ? Math.round(152.0 / 30 * 10) / 10 : Math.round(124.0 / 31 * 10) / 10;
-              dayBuy = dayCons;
-              dayCost = Math.round(dayBuy * 4.36);
-            }
+            // Normalized proportional allocation across elapsed non-real days (sum === exact monthly total)
+            const w = dayWeights[day] || 1.0;
+            dayCons = totalEstWeight > 0 ? Math.round((remMonthlyCons * (w / totalEstWeight)) * 10) / 10 : 0;
+            dayGen  = estDayCount > 0 ? Math.round((remMonthlyGen / estDayCount) * 10) / 10 : 0;
+            dayBuy  = Math.max(0, Math.round((dayCons - dayGen) * 10) / 10);
+            dayCost = Math.round(dayBuy * 4.36);
           }
-        } else {
-          // Synthetic estimation for earlier months
-          const baseDaily = (mInfo.total_c || 5000) / daysCount;
-          dayCons = isOccupied ? Math.round((baseDaily * 1.45) * 10) / 10 : Math.round((baseDaily * 0.7) * 10) / 10;
-          dayGen = Math.round(((mInfo.total || 2000) / daysCount) * 10) / 10;
-          dayBuy = Math.max(0, dayCons - dayGen);
-          dayCost = Math.round(dayBuy * 4.36);
+
+          // Collect stats for dynamic KPI averages (elapsed days only)
+          if (isOccupied) {
+            occKwhList.push(dayCons);
+            occCostList.push(dayCost);
+          } else if (!isNoShow) {
+            vacKwhList.push(dayCons);
+            vacCostList.push(dayCost);
+          }
         }
 
-        // Collect stats for dynamic KPI averages
-        if (isOccupied) {
-          occKwhList.push(dayCons);
-          occCostList.push(dayCost);
-        } else if (!isNoShow) {
-          vacKwhList.push(dayCons);
-          vacCostList.push(dayCost);
-        }
-
-        // Anomaly Detection based on real power usage vs occupancy
+        // Anomaly Detection: STRICTLY ONLY on REAL daily inverter readings (never on future or estimated days!)
         let isAbnormal = false;
         let abnormalReason = '';
 
-        if (isNoShow) {
-          const noShowThreshold = (selectedVilla === 'all' ? 120 : 35);
-          if (dayCons > noShowThreshold) {
-            isAbnormal = true;
-            abnormalReason = `ลูกค้า No-Show (${guestNames}) แต่ใช้ไฟจริงสูงถึง ${dayCons.toFixed(1)} kWh (สงสัยลืมปิดแอร์/แอบเข้าพัก)`;
-            alerts.push(`🚨 วันที่ ${day} (${dateStr}): ${abnormalReason}`);
-          }
-        } else if (!isOccupied) {
-          const vacLimit = (selectedVilla === 'all' ? 120 : 25);
-          if (dayCons > vacLimit) {
-            isAbnormal = true;
-            abnormalReason = `ห้องว่างแต่ใช้ไฟสูงผิดปกติ ${dayCons.toFixed(1)} kWh (เกินเกณฑ์ควบคุม ${vacLimit} kWh)`;
-            alerts.push(`⚠️ วันที่ ${day} (${dateStr}): ${abnormalReason}`);
+        if (!isFuture && isRealDay) {
+          if (isNoShow) {
+            const noShowThreshold = (selectedVilla === 'all' ? 120 : 35);
+            if (dayCons > noShowThreshold) {
+              isAbnormal = true;
+              abnormalReason = `ลูกค้า No-Show (${guestNames}) แต่ใช้ไฟจริงสูงถึง ${dayCons.toFixed(1)} kWh (สงสัยลืมปิดแอร์/แอบเข้าพัก)`;
+              alerts.push(`🚨 วันที่ ${day} (${dateStr}): ${abnormalReason}`);
+            }
+          } else if (!isOccupied) {
+            const vacLimit = (selectedVilla === 'all' ? 120 : 25);
+            if (dayCons > vacLimit) {
+              isAbnormal = true;
+              abnormalReason = `ห้องว่างแต่ใช้ไฟสูงผิดปกติ ${dayCons.toFixed(1)} kWh (เกินเกณฑ์ควบคุม ${vacLimit} kWh)`;
+              alerts.push(`⚠️ วันที่ ${day} (${dateStr}): ${abnormalReason}`);
+            }
           }
         }
 
@@ -4051,7 +4120,13 @@
           tileClass += 'ring-2 ring-sky-500 shadow-md ';
         }
 
-        if (isOccupied) {
+        if (isFuture) {
+          if (isOccupied) {
+            tileClass += 'border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 text-slate-800 dark:text-slate-100 hover:border-sky-500';
+          } else {
+            tileClass += 'border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/30 text-slate-500 dark:text-slate-400 hover:border-slate-400 opacity-80';
+          }
+        } else if (isOccupied) {
           tileClass += 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/40 text-slate-800 dark:text-slate-100 hover:border-emerald-500';
         } else if (isNoShow) {
           tileClass += 'border-rose-300 dark:border-rose-800 bg-rose-50/90 dark:bg-rose-950/40 text-slate-800 dark:text-slate-100 hover:border-rose-500';
@@ -4063,8 +4138,12 @@
         tile.className = tileClass;
 
         // Badge & Date label
-        const statusLabel = isOccupied ? '🟢 มีแขก' : (isNoShow ? '🔴 No-Show' : (isAbnormal ? '⚠️ ตรวจสอบ' : '⚪ ว่าง'));
-        const statusFull = isOccupied ? '🟢 มีลูกค้าเข้าพักจริง' : (isNoShow ? '🔴 จองแต่ไม่เข้าพัก (No-Show)' : (isAbnormal ? '⚠️ วันห้องว่าง (ตรวจพบการกินไฟสูงผิดปกติ)' : '⚪ ห้องว่าง (Standby ปกติ)'));
+        const statusLabel = isFuture
+          ? (isOccupied ? '📅 จองล่วงหน้า' : '🗓️ ล่วงหน้า')
+          : (isOccupied ? '🟢 มีแขก' : (isNoShow ? '🔴 No-Show' : (isAbnormal ? '⚠️ ตรวจสอบ' : '⚪ ว่าง')));
+        const statusFull = isFuture
+          ? (isOccupied ? '📅 จองล่วงหน้า (ยังไม่ถึงวันเข้าพัก)' : '🗓️ วันล่วงหน้า (ยังไม่ถึงกำหนด)')
+          : (isOccupied ? '🟢 มีลูกค้าเข้าพักจริง' : (isNoShow ? '🔴 จองแต่ไม่เข้าพัก (No-Show)' : (isAbnormal ? '⚠️ วันห้องว่าง (ตรวจพบการกินไฟสูงผิดปกติ)' : '⚪ ห้องว่าง (Standby ปกติ)')));
 
         tile.onclick = () => {
           showDayAuditModal({
@@ -4078,6 +4157,8 @@
             isNoShow,
             isAbnormal,
             abnormalReason,
+            isFuture,
+            isRealDay,
             dayCons,
             dayGen,
             dayBuy,
@@ -4086,13 +4167,17 @@
           });
         };
 
-        // Middle Booking Items (Rendered like AppSheet Calendar event bars)
+        // Middle Booking Items
         let middleHtml = '';
         if (isOccupied) {
+          const barBg = isFuture
+            ? 'bg-sky-100/90 dark:bg-sky-900/60 border-sky-300/60 dark:border-sky-700/60 text-sky-950 dark:text-sky-100'
+            : 'bg-emerald-100/90 dark:bg-emerald-900/60 border-emerald-300/60 dark:border-emerald-700/60 text-emerald-950 dark:text-emerald-100';
+          const moreColor = isFuture ? 'text-sky-700 dark:text-sky-300' : 'text-emerald-700 dark:text-emerald-300';
           if (dayBookings.length === 1) {
             const b = dayBookings[0];
             middleHtml = `
-              <div class="mt-1 px-1.5 py-0.5 rounded bg-emerald-100/90 dark:bg-emerald-900/60 border border-emerald-300/60 dark:border-emerald-700/60 text-[10px] leading-tight font-bold text-emerald-950 dark:text-emerald-100 truncate" title="หลัง ${b.b}: ${b.guest} (${b.pax} คน)">
+              <div class="mt-1 px-1.5 py-0.5 rounded border ${barBg} text-[10px] leading-tight font-bold truncate" title="หลัง ${b.b}: ${b.guest} (${b.pax} คน)">
                 🏡 ห.${b.b}: ${b.guest} <span class="font-normal text-[9px] opacity-80">(${b.pax}p)</span>
               </div>
             `;
@@ -4102,14 +4187,20 @@
             middleHtml = `
               <div class="mt-1 space-y-0.5">
                 ${visible.map(b => `
-                  <div class="px-1.5 py-0.5 rounded bg-emerald-100/90 dark:bg-emerald-900/60 border border-emerald-300/60 dark:border-emerald-700/60 text-[10px] leading-tight font-bold text-emerald-950 dark:text-emerald-100 truncate" title="หลัง ${b.b}: ${b.guest} (${b.pax} คน)">
+                  <div class="px-1.5 py-0.5 rounded border ${barBg} text-[10px] leading-tight font-bold truncate" title="หลัง ${b.b}: ${b.guest} (${b.pax} คน)">
                     🏡 ห.${b.b}: ${b.guest} <span class="font-normal text-[9px] opacity-80">(${b.pax}p)</span>
                   </div>
                 `).join('')}
-                ${remaining > 0 ? `<div class="text-[9px] font-black text-emerald-700 dark:text-emerald-300 pl-0.5">+ อีก ${remaining} หลัง...</div>` : ''}
+                ${remaining > 0 ? `<div class="text-[9px] font-black ${moreColor} pl-0.5">+ อีก ${remaining} หลัง...</div>` : ''}
               </div>
             `;
           }
+        } else if (isFuture) {
+          middleHtml = `
+            <div class="mt-1 text-[10px] text-slate-400 dark:text-slate-500 font-medium italic">
+              ยังไม่มีการจอง
+            </div>
+          `;
         } else if (isNoShow) {
           middleHtml = `
             <div class="mt-1 px-1.5 py-0.5 rounded bg-rose-100/90 dark:bg-rose-900/60 border border-rose-300/60 dark:border-rose-700/60 text-[10px] leading-tight font-bold text-rose-950 dark:text-rose-100 truncate" title="${guestNames}">
@@ -4130,11 +4221,21 @@
           `;
         }
 
+        const footerHtml = isFuture
+          ? `<div class="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70 mt-1 flex items-center justify-center text-[10px] text-slate-400 dark:text-slate-500 italic">
+               ⏳ ยังไม่ถึงวัน (รอข้อมูลมิเตอร์)
+             </div>`
+          : `<div class="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/80 mt-1 flex items-center justify-between text-[10px] leading-none" title="${isRealDay ? 'ข้อมูลมิเตอร์ SolarMan รายวันจริง' : 'ประมาณการตามสัดส่วนจากยอดรวมเดือน'}">
+               <span class="text-sky-900 dark:text-sky-200 font-bold">🔌 ${isRealDay ? '' : '~'}${dayCons.toFixed(0)} <span class="text-[8px] font-normal opacity-75">kWh</span></span>
+               <span class="text-amber-600 dark:text-amber-400 font-bold">☀️ ${isRealDay ? '' : '~'}${dayGen.toFixed(0)}</span>
+               <strong class="text-slate-800 dark:text-slate-100 font-black">${isRealDay ? '' : '~'}฿${dayCost.toLocaleString()}</strong>
+             </div>`;
+
         tile.innerHTML = `
           <div>
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-1">
-                <span class="text-xs sm:text-sm font-black ${isOccupied ? 'text-emerald-800 dark:text-emerald-200' : (isNoShow ? 'text-rose-700 dark:text-rose-300' : 'text-slate-800 dark:text-slate-200')}">
+                <span class="text-xs sm:text-sm font-black ${isFuture ? 'text-sky-700 dark:text-sky-300' : (isOccupied ? 'text-emerald-800 dark:text-emerald-200' : (isNoShow ? 'text-rose-700 dark:text-rose-300' : 'text-slate-800 dark:text-slate-200'))}">
                   ${dStr}
                 </span>
                 ${isToday ? '<span class="px-1 py-0.2 rounded text-[9px] font-black bg-sky-600 text-white">วันนี้</span>' : ''}
@@ -4145,11 +4246,7 @@
             </div>
             ${middleHtml}
           </div>
-          <div class="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/80 mt-1 flex items-center justify-between text-[10px] leading-none">
-            <span class="text-sky-900 dark:text-sky-200 font-bold" title="ใช้ไฟรวม">🔌 ${dayCons.toFixed(0)} <span class="text-[8px] font-normal opacity-75">kWh</span></span>
-            <span class="text-amber-600 dark:text-amber-400 font-bold" title="ผลิตโซล่า">☀️ ${dayGen.toFixed(0)}</span>
-            <strong class="text-slate-800 dark:text-slate-100 font-black" title="ค่าไฟ PEA">฿${dayCost.toLocaleString()}</strong>
-          </div>
+          ${footerHtml}
         `;
         grid.appendChild(tile);
       }
@@ -4171,7 +4268,7 @@
         grid.appendChild(nextTile);
       }
 
-      // Dynamic calculation of the 3 KPI cards at the top of Page 3
+      // Dynamic calculation of the 3 KPI cards at the top of Page 3 (elapsed days only)
       const avgOccKwh = occKwhList.length > 0 ? (occKwhList.reduce((a, b) => a + b, 0) / occKwhList.length) : 0;
       const avgOccCost = occCostList.length > 0 ? (occCostList.reduce((a, b) => a + b, 0) / occCostList.length) : 0;
       const avgVacKwh = vacKwhList.length > 0 ? (vacKwhList.reduce((a, b) => a + b, 0) / vacKwhList.length) : 0;
@@ -4184,7 +4281,7 @@
       const elVacCost = document.getElementById('stat-vac-cost');
       const elVacKwh = document.getElementById('stat-vac-kwh');
       const elDiffCost = document.getElementById('stat-diff-cost');
-      const elDiffRatio = document.getElementById('stat-diff-ratio');
+      const elDiffRatio = document.getElementById('stat-ratio') || document.getElementById('stat-diff-ratio');
 
       if (elOccCost) elOccCost.innerText = `฿${avgOccCost.toFixed(2)}`;
       if (elOccKwh) elOccKwh.innerText = `${avgOccKwh.toFixed(1)} หน่วย / วัน`;
@@ -4202,6 +4299,8 @@
             div.innerText = msg;
             alertsContainer.appendChild(div);
           });
+        } else if (realDayCount === 0) {
+          alertsContainer.innerHTML = '<span class="text-sky-700 dark:text-sky-300 font-bold p-2 block bg-sky-50 dark:bg-sky-950/30 rounded-lg border border-sky-200 dark:border-sky-800">ℹ️ เดือนนี้แสดงยอดจัดสรรตามสัดส่วนจากบิล กฟภ. และยอดสะสม SolarMan (ถึง 23 ธ.ค.) — ระบบตรวจจับไฟพุ่งผิดปกติจะแจ้งเตือนเฉพาะวันที่มีข้อมูลมิเตอร์รายวันจริง และไม่นำวันล่วงหน้ามาคำนวณ</span>';
         } else {
           alertsContainer.innerHTML = '<span class="text-emerald-700 dark:text-emerald-300 font-bold p-2 block bg-emerald-50 dark:bg-emerald-950/30 rounded-lg border border-emerald-200">✓ ไม่พบความผิดปกติในรอบเดือนนี้: การใช้ไฟฟ้าช่วงวันว่างสอดคล้องกับเกณฑ์สแตนด์บาย</span>';
         }
@@ -4214,21 +4313,36 @@
 
       document.getElementById('modal-date-title').innerText = `📅 วันที่ ${data.day} (${data.dateStr})`;
       document.getElementById('modal-status-badge').innerHTML = data.statusFull;
-      document.getElementById('modal-cons-kwh').innerText = `${data.dayCons.toFixed(1)} kWh`;
-      document.getElementById('modal-gen-kwh').innerText = `${data.dayGen.toFixed(1)} kWh`;
-      document.getElementById('modal-cost-thb').innerText = `฿${data.dayCost.toLocaleString()}`;
-      document.getElementById('modal-guest-info').innerText = data.guestNames || 'ไม่มีรายการจอง (ห้องว่าง Standby)';
-      
+
+      if (data.isFuture) {
+        document.getElementById('modal-cons-kwh').innerText = '— (ยังไม่ถึงวัน)';
+        document.getElementById('modal-gen-kwh').innerText = '— (ยังไม่ถึงวัน)';
+        document.getElementById('modal-cost-thb').innerText = '—';
+        document.getElementById('modal-guest-info').innerText = data.guestNames || 'ยังไม่มีรายการจองล่วงหน้า';
+      } else {
+        const prefix = data.isRealDay ? '' : '~';
+        document.getElementById('modal-cons-kwh').innerText = `${prefix}${data.dayCons.toFixed(1)} kWh`;
+        document.getElementById('modal-gen-kwh').innerText = `${prefix}${data.dayGen.toFixed(1)} kWh`;
+        document.getElementById('modal-cost-thb').innerText = `${prefix}฿${data.dayCost.toLocaleString()}`;
+        document.getElementById('modal-guest-info').innerText = data.guestNames || 'ไม่มีรายการจอง (ห้องว่าง Standby)';
+      }
+
       const verdictEl = document.getElementById('modal-verdict-info');
-      if (data.isAbnormal) {
+      if (data.isFuture) {
+        verdictEl.className = 'font-bold text-sky-600 dark:text-sky-400 text-right';
+        verdictEl.innerText = 'วันล่วงหน้า (หลัง 23 ธ.ค. 2569) — ยังไม่มีข้อมูลการใช้ไฟฟ้าและโซล่าเซลล์จริง';
+      } else if (data.isAbnormal) {
         verdictEl.className = 'font-black text-rose-600 dark:text-rose-400 text-right';
         verdictEl.innerText = data.abnormalReason;
+      } else if (!data.isRealDay) {
+        verdictEl.className = 'font-bold text-sky-700 dark:text-sky-300 text-right';
+        verdictEl.innerText = `ยอดจัดสรรตามสัดส่วนการเข้าพัก (~${data.dayCons.toFixed(1)} kWh) จากบิล กฟภ. + SolarMan YTD`;
       } else if (data.isOccupied) {
         verdictEl.className = 'font-bold text-emerald-700 dark:text-emerald-300 text-right';
-        verdictEl.innerText = `การใช้ไฟ ${data.dayCons.toFixed(1)} kWh อยู่ในเกณฑ์ปกติของวันมีลูกค้าเข้าพัก`;
+        verdictEl.innerText = `การใช้ไฟจริง ${data.dayCons.toFixed(1)} kWh อยู่ในเกณฑ์ปกติของวันมีลูกค้าเข้าพัก`;
       } else {
         verdictEl.className = 'font-bold text-slate-600 dark:text-slate-400 text-right';
-        verdictEl.innerText = `การใช้ไฟ ${data.dayCons.toFixed(1)} kWh อยู่ในเกณฑ์สแตนด์บายปกติ (≤ 25 kWh)`;
+        verdictEl.innerText = `การใช้ไฟจริง ${data.dayCons.toFixed(1)} kWh อยู่ในเกณฑ์สแตนด์บายปกติ`;
       }
 
       const gotoBtn = document.getElementById('modal-goto-p1-btn');
@@ -4241,7 +4355,6 @@
 
       modal.classList.remove('hidden');
     }
-
     function closeDayAuditModal() {
       const modal = document.getElementById('day-audit-modal');
       if (modal) modal.classList.add('hidden');
